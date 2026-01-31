@@ -1238,14 +1238,16 @@ class WalkForwardValidator:
                 train_df, val_df, test_df
             )
 
-            # Compute class weights
+            # Compute class weights (handle case where not all classes are present)
             train_targets = train_df['target'].values
-            class_weights = compute_class_weight(
-                'balanced',
-                classes=np.unique(train_targets),
-                y=train_targets
-            )
-            class_weights = torch.FloatTensor(class_weights)
+            unique_classes = np.unique(train_targets)
+            all_classes = np.array([0, 1, 2])  # Hold, Buy, Sell
+
+            if len(unique_classes) < 3:
+                class_weights = torch.ones(3)
+            else:
+                weights = compute_class_weight('balanced', classes=all_classes, y=train_targets)
+                class_weights = torch.FloatTensor(weights)
 
             # Create and train model
             model = model_factory(len(feature_names))
@@ -1663,7 +1665,7 @@ class Visualizer:
 
 def generate_sample_data(n_samples: int = 100000) -> pd.DataFrame:
     """
-    Generate sample OHLC data for testing.
+    Generate sample OHLC data for testing with realistic volatility.
     This is used when no real data is available.
     """
     print("Generating sample data for demonstration...")
@@ -1672,12 +1674,16 @@ def generate_sample_data(n_samples: int = 100000) -> pd.DataFrame:
     # Start price
     price = 1800.0
 
-    # Generate returns with realistic properties
-    returns = np.random.normal(0, 0.0001, n_samples)  # Small mean, small std for 1-min data
+    # Generate returns with realistic properties for XAU/USD
+    # XAU/USD typically moves 0.5-2% per day, so ~0.001-0.003% per minute
+    returns = np.random.normal(0, 0.0003, n_samples)  # Increased std for more signal
 
-    # Add some autocorrelation
+    # Add momentum/mean reversion patterns
     for i in range(1, len(returns)):
-        returns[i] += 0.1 * returns[i-1]
+        returns[i] += 0.05 * returns[i-1]  # Slight momentum
+        # Add occasional larger moves
+        if np.random.random() < 0.01:  # 1% chance of larger move
+            returns[i] += np.random.normal(0, 0.001)
 
     # Generate prices
     prices = price * np.exp(np.cumsum(returns))
@@ -1688,12 +1694,12 @@ def generate_sample_data(n_samples: int = 100000) -> pd.DataFrame:
 
     for i in range(n_samples):
         close = prices[i]
-        volatility = abs(returns[i]) * 100
+        volatility = abs(returns[i]) * 50 + 0.0005  # Base volatility
 
         # Random OHLC within realistic bounds
-        high = close * (1 + np.random.uniform(0, 0.001 + volatility))
-        low = close * (1 - np.random.uniform(0, 0.001 + volatility))
-        open_price = low + np.random.uniform(0, 1) * (high - low)
+        high = close * (1 + np.random.uniform(0.0001, 0.001 + volatility))
+        low = close * (1 - np.random.uniform(0.0001, 0.001 + volatility))
+        open_price = low + np.random.uniform(0.2, 0.8) * (high - low)
 
         data.append({
             'timestamp': start_time + timedelta(minutes=i),
@@ -1706,6 +1712,11 @@ def generate_sample_data(n_samples: int = 100000) -> pd.DataFrame:
 
     df = pd.DataFrame(data)
     print(f"Generated {len(df):,} sample rows")
+
+    # Preview price statistics
+    pct_changes = df['close'].pct_change().dropna() * 100
+    print(f"Price change stats: Mean={pct_changes.mean():.4f}%, Std={pct_changes.std():.4f}%")
+
     return df
 
 
@@ -1792,14 +1803,20 @@ def run_pipeline(config: TradingConfig, data_path: Optional[str] = None, use_sam
         train_df, val_df, test_df
     )
 
-    # Compute class weights
+    # Compute class weights (handle case where not all classes are present)
     train_targets = train_df['target'].values
-    class_weights = compute_class_weight(
-        'balanced',
-        classes=np.unique(train_targets),
-        y=train_targets
-    )
-    class_weights = torch.FloatTensor(class_weights)
+    unique_classes = np.unique(train_targets)
+    all_classes = np.array([0, 1, 2])  # Hold, Buy, Sell
+
+    print(f"Classes in training data: {unique_classes}")
+
+    if len(unique_classes) < 3:
+        print("Warning: Not all classes present in training data. Using uniform weights.")
+        class_weights = torch.ones(3)
+    else:
+        weights = compute_class_weight('balanced', classes=all_classes, y=train_targets)
+        class_weights = torch.FloatTensor(weights)
+
     print(f"Class weights: {class_weights}")
 
     # Create model
