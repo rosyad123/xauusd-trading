@@ -1,0 +1,23 @@
+# XAU/USD Trading Model Requirements
+# Compatible with Kaggle Python environment
+
+# Core
+numpy>=1.21.0
+pandas>=1.3.0
+
+# Deep Learning
+torch>=1.10.0
+
+# Scikit-learn
+scikit-learn>=1.0.0
+
+# Visualization
+matplotlib>=3.4.0
+seaborn>=0.11.0
+
+# Progress tracking
+tqdm>=4.62.0
+
+# Optional: For local development
+# jupyter>=1.0.0
+# jupyterlab>=3.0.0
